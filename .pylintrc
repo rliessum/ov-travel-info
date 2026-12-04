@@ -1,5 +1,7 @@
 [MAIN]
 py-version = 3.12
+init-hook = 'import os, sys; sys.path.insert(0, os.getcwd())'
+load-plugins = pylint_ret_ns
 
 [MESSAGES CONTROL]
 # CI does not install Home Assistant or all runtime deps; integrations rely on HA at runtime.
