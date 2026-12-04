@@ -38,6 +38,7 @@ from .const import (
     CONF_STATION_NAME,
     CONF_STOP_NAME,
     DOMAIN,
+    DisruptionRecord,
     STOP_TYPE_NS,
     STOP_TYPE_RET,
 )
@@ -188,7 +189,7 @@ class StationDisruptionSensor(
             attributes[ATTR_GEOJSON] = geojson
         return attributes
 
-    def _get_disruptions(self) -> list[dict[str, Any]]:
+    def _get_disruptions(self) -> list[DisruptionRecord]:
         """Get the list of disruptions from coordinator data."""
         if not self.coordinator.data:
             return []

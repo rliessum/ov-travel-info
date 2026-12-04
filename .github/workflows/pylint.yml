@@ -29,7 +29,7 @@ jobs:
           pip install pylint
 
       - name: Lint integration package
-        run: pylint custom_components/ret_ns_departures
+        run: pylint custom_components/ret_ns_departures pylint_ret_ns.py
 
       - name: Lint tests
         run: pylint tests

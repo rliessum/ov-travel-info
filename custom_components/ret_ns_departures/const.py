@@ -1,6 +1,66 @@
-"""Constants for the RET & NS Departures integration."""
-from datetime import timedelta
-from typing import Final
+"""Constants and typed domain structures for the RET & NS Departures integration."""
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from typing import Any, Final, Literal, TypedDict
+
+OperatorType = Literal["ret", "ns"]
+
+
+class DepartureRecord(TypedDict, total=False):
+    """Normalized departure item returned by RETAPIClient and NSAPIClient."""
+
+    line: str
+    operator: str
+    destination: str
+    platform: str
+    delay: int | None
+    scheduled_time: datetime
+    actual_time: datetime | None
+    transport_type: str
+    train_type: str
+    trip_number: str
+    cancelled: bool
+    departure_status: str
+
+
+class DisruptionRecord(TypedDict, total=False):
+    """Normalized service notice or disruption item."""
+
+    id: str
+    title: str
+    type: str
+    impact: int
+    start: datetime | None
+    end: datetime | None
+    cause: str
+    phase: str
+    stations: list[str]
+    period: str
+    expected_duration: str
+    situation: str
+    additional_travel_time: str
+    description: str
+    replacement_stops: list[str]
+    lines: list[str]
+    url: str | None
+    cancelled_stop: bool
+    geo: dict[str, Any] | None
+
+
+class CoordinatorPayload(TypedDict, total=False):
+    """Runtime payload published by DeparturesCoordinator."""
+
+    departures: list[DepartureRecord]
+    last_update: datetime
+    disruptions: list[DisruptionRecord]
+    disruptions_updated: datetime | None
+    disruptions_stale: bool
+    train_image: bytes | None
+    train_image_content_type: str | None
+    train_image_url: str | None
+    train_image_updated: datetime
+    train_composition: dict[str, Any]
 
 # Integration domain
 DOMAIN: Final = "ret_ns_departures"
@@ -107,3 +167,17 @@ ATTR_OTHER_DISRUPTIONS: Final = "other_disruptions"
 
 # Timezone
 TIMEZONE: Final = "Europe/Amsterdam"
+
+
+def clamp_int_option(
+    value: Any, *, default: int, minimum: int, maximum: int
+) -> int:
+    """Parse and clamp an integer option, rejecting booleans and floats."""
+    if isinstance(value, (bool, float)):
+        number = default
+    else:
+        try:
+            number = int(value)
+        except (TypeError, ValueError):
+            number = default
+    return min(max(number, minimum), maximum)

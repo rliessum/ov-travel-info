@@ -157,10 +157,13 @@ def primary_display_attributes(disruptions: list[dict[str, Any]]) -> dict[str, A
 def _disruption_sort_key(disruption: dict[str, Any]) -> tuple[int, int]:
     dtype = str(disruption.get("type") or "").upper()
     impact = disruption.get("impact")
-    try:
-        impact_value = int(impact)
-    except (TypeError, ValueError):
+    if isinstance(impact, bool):
         impact_value = 0
+    else:
+        try:
+            impact_value = int(impact)
+        except (TypeError, ValueError):
+            impact_value = 0
     return (_TYPE_RANK.get(dtype, 3), -impact_value)
 
 

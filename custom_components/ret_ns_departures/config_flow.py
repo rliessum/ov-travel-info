@@ -40,6 +40,7 @@ from .const import (
     DOMAIN,
     STOP_TYPE_NS,
     STOP_TYPE_RET,
+    clamp_int_option,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -397,15 +398,17 @@ class RETNSOptionsFlow(config_entries.OptionsFlow):
             CONF_MAX_DEPARTURES,
             self.config_entry.data.get(CONF_MAX_DEPARTURES, DEFAULT_MAX_DEPARTURES),
         )
-        try:
-            default_max = int(raw_max)
-        except (TypeError, ValueError):
-            default_max = DEFAULT_MAX_DEPARTURES
+        default_max = clamp_int_option(
+            raw_max,
+            default=DEFAULT_MAX_DEPARTURES,
+            minimum=1,
+            maximum=MAX_DEPARTURES_LIMIT,
+        )
 
         options_schema = {
             vol.Optional(
                 CONF_MAX_DEPARTURES,
-                default=min(max(default_max, 1), MAX_DEPARTURES_LIMIT),
+                default=default_max,
             ): vol.All(vol.Coerce(int), vol.Range(min=1, max=MAX_DEPARTURES_LIMIT)),
         }
 

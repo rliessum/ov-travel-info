@@ -26,7 +26,6 @@ A Home Assistant custom integration for real-time public transport departures in
 | [docs/README.md](docs/README.md) | Index of all documentation |
 | [docs/installation.md](docs/installation.md) | Install, UI steps, troubleshooting |
 | [docs/overview.md](docs/overview.md) | Entities, Lovelace examples, automations |
-| [docs/architecture.md](docs/architecture.md) | Code layout, APIs, tests |
 | [docs/features/ns-disruptions.md](docs/features/ns-disruptions.md) | NS disruption monitoring |
 | [custom_components/ret_ns_departures/README.md](custom_components/ret_ns_departures/README.md) | Integration readme (shown in HACS) |
 

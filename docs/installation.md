@@ -254,7 +254,6 @@ When reporting issues, include:
 
 - Review the [repository README](../README.md) and [overview](overview.md) for dashboards and automations
 - Check [example_configuration.yaml](../example_configuration.yaml) for YAML ideas
-- Read [architecture.md](architecture.md) for technical layout
 
 ## Tips
 

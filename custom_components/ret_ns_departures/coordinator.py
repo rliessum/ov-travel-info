@@ -28,19 +28,23 @@ from .const import (
     CONF_STATION_CODE,
     CONF_STOP_ID,
     CONF_STOP_NAME,
+    CoordinatorPayload,
     DEFAULT_MAX_DEPARTURES,
     DEFAULT_SCAN_INTERVAL,
     DISRUPTIONS_MAX_AGE,
     DOMAIN,
+    DepartureRecord,
+    DisruptionRecord,
     MAX_DEPARTURES_LIMIT,
     STOP_TYPE_NS,
     STOP_TYPE_RET,
+    clamp_int_option,
 )
 
 _LOGGER = logging.getLogger(__name__)
 
 
-class DeparturesCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+class DeparturesCoordinator(DataUpdateCoordinator[CoordinatorPayload]):
     """Coordinator to manage fetching departure data."""
 
     def __init__(
@@ -85,7 +89,7 @@ class DeparturesCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             update_interval=update_interval or DEFAULT_SCAN_INTERVAL,
         )
 
-    async def _async_update_data(self) -> dict[str, Any]:
+    async def _async_update_data(self) -> CoordinatorPayload:
         """Fetch data from API."""
         try:
             max_departures = _clamped_max_departures(
@@ -126,7 +130,7 @@ class DeparturesCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self.location_id,
             )
 
-            result = {
+            result: CoordinatorPayload = {
                 "departures": departures,
                 "last_update": dt_util.utcnow(),
             }
@@ -152,7 +156,7 @@ class DeparturesCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except Exception as err:
             raise UpdateFailed(f"Error fetching departures: {err}") from err
 
-    async def _async_attach_disruptions(self, result: dict[str, Any]) -> None:
+    async def _async_attach_disruptions(self, result: CoordinatorPayload) -> None:
         """Attach NS disruptions, falling back to the last known list."""
         now = dt_util.utcnow()
         try:
@@ -186,7 +190,7 @@ class DeparturesCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def _async_attach_ret_notice(
         self,
-        result: dict[str, Any],
+        result: CoordinatorPayload,
         line_filter: list[str] | None,
     ) -> None:
         """Attach RET omleidingen text when a halt has no departures."""
@@ -203,7 +207,7 @@ class DeparturesCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             result["disruptions"] = [notice]
 
     async def _async_attach_train_image(
-        self, result: dict[str, Any], departures: list[dict[str, Any]]
+        self, result: CoordinatorPayload, departures: list[DepartureRecord]
     ) -> None:
         """Attach a Virtual Train getImage result for the next service."""
         next_departure = next(
@@ -239,7 +243,7 @@ class DeparturesCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             result["train_composition"] = image["composition"]
 
     async def _async_attach_storing_geo(
-        self, disruptions: list[dict[str, Any]]
+        self, disruptions: list[DisruptionRecord]
     ) -> None:
         """Attach Spoorkaart getStoring map data to each disruption."""
         client = self.spoorkaart_client
@@ -277,11 +281,12 @@ class DeparturesCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
 def _clamped_max_departures(value: Any) -> int:
     """Return a stored max_departures value as an int within 1..limit."""
-    try:
-        number = int(value)
-    except (TypeError, ValueError):
-        number = DEFAULT_MAX_DEPARTURES
-    return min(max(number, 1), MAX_DEPARTURES_LIMIT)
+    return clamp_int_option(
+        value,
+        default=DEFAULT_MAX_DEPARTURES,
+        minimum=1,
+        maximum=MAX_DEPARTURES_LIMIT,
+    )
 
 
 RETNSConfigEntry = ConfigEntry[DeparturesCoordinator]

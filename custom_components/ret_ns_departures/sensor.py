@@ -35,6 +35,8 @@ from .const import (
     CONF_STATION_NAME,
     CONF_STOP_NAME,
     DOMAIN,
+    DepartureRecord,
+    DisruptionRecord,
     STOP_TYPE_NS,
     STOP_TYPE_RET,
 )
@@ -72,7 +74,7 @@ async def async_setup_entry(
     async_add_entities(entities)
 
 
-def _format_departure(dep: dict[str, Any]) -> dict[str, Any]:
+def _format_departure(dep: DepartureRecord) -> dict[str, Any]:
     """Format a departure dict for entity attributes."""
     actual_time = dep.get("actual_time")
     scheduled_time = dep.get("scheduled_time")
@@ -131,14 +133,14 @@ class DepartureSensorBase(CoordinatorEntity[DeparturesCoordinator], SensorEntity
         )
 
     @property
-    def _departures(self) -> list[dict[str, Any]]:
+    def _departures(self) -> list[DepartureRecord]:
         """Get the list of departures from coordinator data."""
         if not self.coordinator.data:
             return []
         return self.coordinator.data.get("departures", [])
 
     @property
-    def _next_departure(self) -> dict[str, Any] | None:
+    def _next_departure(self) -> DepartureRecord | None:
         """Get the next departure that will actually run (skips cancelled)."""
         for dep in self._departures:
             if not dep.get("cancelled") and dep.get("actual_time") is not None:
@@ -155,7 +157,7 @@ class DepartureSensorBase(CoordinatorEntity[DeparturesCoordinator], SensorEntity
         return str(language).lower().startswith("nl")
 
     @property
-    def _disruptions(self) -> list[dict[str, Any]]:
+    def _disruptions(self) -> list[DisruptionRecord]:
         """Active disruptions from the coordinator, if monitoring is on."""
         if not self.coordinator.data:
             return []
@@ -316,7 +318,7 @@ class TimeToNextDepartureSensor(DepartureSensorBase):
 
 
 def describe_departure(
-    departure: dict[str, Any],
+    departure: DepartureRecord,
     *,
     dutch: bool = False,
     operator: str | None = None,
