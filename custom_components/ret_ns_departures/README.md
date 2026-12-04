@@ -2,7 +2,7 @@
 
 [![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=ret_ns_departures)
 
-Long-form documentation (install, architecture, dashboards): [docs/README.md](../../docs/README.md)
+Long-form documentation (install, dashboards, automations): [docs/README.md](../../docs/README.md)
 
 A Home Assistant custom integration that provides public transport departure information for:
 
@@ -328,8 +328,6 @@ source .venv/bin/activate
 pip install -r requirements_test.txt
 pytest tests/
 ```
-
-Layout and API details: [architecture.md](../../docs/architecture.md).
 
 ### Contributing
 
