@@ -139,17 +139,23 @@ class TestRETNSIntegrationChecker(CheckerTestCase):
             self.walk(bad)
 
     def test_naive_datetime_calls_fail_and_tz_aware_pass(self) -> None:
-        """R9005 rejects datetime.utcnow() and zero-arg datetime.now()."""
+        """R9005 rejects naive datetime calls and ambiguous dt_util.as_utc()."""
         bad = astroid.parse(
             """
             from datetime import datetime
+            import homeassistant.util.dt as dt_util
 
-            def stamp():
-                return datetime.now(), datetime.utcnow()
+            def stamp(ts, dt):
+                return (
+                    datetime.now(),
+                    datetime.utcnow(),
+                    datetime.fromtimestamp(ts),
+                    dt_util.as_utc(dt),
+                )
             """,
             module_name=_MOD,
         )
-        ret_elts = bad.body[1].body[0].value.elts
+        ret_elts = bad.body[2].body[0].value.elts
         with self.assertAddsMessages(
             MessageTest(
                 msg_id="naive-datetime-call",
@@ -161,6 +167,16 @@ class TestRETNSIntegrationChecker(CheckerTestCase):
                 node=ret_elts[1],
                 args=("datetime.utcnow",),
             ),
+            MessageTest(
+                msg_id="naive-datetime-call",
+                node=ret_elts[2],
+                args=("datetime.fromtimestamp",),
+            ),
+            MessageTest(
+                msg_id="naive-datetime-call",
+                node=ret_elts[3],
+                args=("dt_util.as_utc",),
+            ),
             ignore_position=True,
         ):
             self.walk(bad)
@@ -169,8 +185,13 @@ class TestRETNSIntegrationChecker(CheckerTestCase):
             """
             from datetime import datetime, timezone
 
-            def stamp(tz):
-                return datetime.now(tz), datetime.now(timezone.utc)
+            def stamp(ts, tz):
+                return (
+                    datetime.now(tz),
+                    datetime.now(timezone.utc),
+                    datetime.fromtimestamp(ts, tz=timezone.utc),
+                    datetime.fromtimestamp(ts, tz),
+                )
             """,
             module_name=_MOD,
         )

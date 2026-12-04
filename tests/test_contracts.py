@@ -1,17 +1,26 @@
 """Structural, translation, Hassfest, HACS, and security contract tests."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import ast
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import re
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, PropertyMock, patch
 
+import pytest
 import yaml
 
-from custom_components.ret_ns_departures import binary_sensor, const, diagnostics, sensor
+from custom_components.ret_ns_departures import (
+    api_ns,
+    binary_sensor,
+    config_flow,
+    const,
+    coordinator,
+    diagnostics,
+    sensor,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_DIR = REPO_ROOT / "custom_components" / "ret_ns_departures"
@@ -312,3 +321,86 @@ def test_clamp_int_option_rejects_bool_and_float() -> None:
     assert const.clamp_int_option(-10, default=5, minimum=1, maximum=20) == 1
     assert const.clamp_int_option(999, default=5, minimum=1, maximum=20) == 20
     assert const.clamp_int_option("12", default=5, minimum=1, maximum=20) == 12
+
+
+@pytest.mark.asyncio
+async def test_options_flow_and_coordinator_clamp_bool_and_float_identically() -> None:
+    """Options form defaults and coordinator clamping must agree on bool and float inputs."""
+    for raw in (True, False, 3.5, "invalid", -4, 99):
+        expected = coordinator._clamped_max_departures(raw)
+        entry = MagicMock()
+        entry.data = {
+            const.CONF_OPERATOR: const.STOP_TYPE_RET,
+            const.CONF_STOP_ID: "beurs",
+            const.CONF_STOP_NAME: "Beurs",
+        }
+        entry.options = {const.CONF_MAX_DEPARTURES: raw}
+        flow = config_flow.RETNSOptionsFlow()
+        with patch.object(
+            config_flow.RETNSOptionsFlow,
+            "config_entry",
+            new_callable=PropertyMock,
+            return_value=entry,
+        ):
+            form = await flow.async_step_init(None)
+        defaults = form["data_schema"]({})
+        assert defaults[const.CONF_MAX_DEPARTURES] == expected
+
+
+@pytest.mark.asyncio
+async def test_options_flow_fields_match_translations_bidirectionally() -> None:
+    """Every option field across RET and NS options forms matches options.step.init.data."""
+    form_fields: set[str] = set()
+    for op, base in (
+        (const.STOP_TYPE_RET, {const.CONF_STOP_ID: "beurs", const.CONF_STOP_NAME: "Beurs"}),
+        (
+            const.STOP_TYPE_NS,
+            {const.CONF_STATION_CODE: "RTD", const.CONF_STATION_NAME: "Rotterdam Centraal"},
+        ),
+    ):
+        entry = MagicMock()
+        entry.data = {const.CONF_OPERATOR: op, **base}
+        entry.options = {}
+        flow = config_flow.RETNSOptionsFlow()
+        with patch.object(
+            config_flow.RETNSOptionsFlow,
+            "config_entry",
+            new_callable=PropertyMock,
+            return_value=entry,
+        ):
+            form = await flow.async_step_init(None)
+        form_fields.update(form["data_schema"]({}).keys())
+
+    for lang in ("en.json", "nl.json"):
+        data = json.loads((TRANSLATIONS_DIR / lang).read_text(encoding="utf-8"))
+        translated = set(data["options"]["step"]["init"]["data"])
+        assert translated == form_fields, (
+            f"{lang} options.step.init.data out of sync with RETNSOptionsFlow: "
+            f"missing={sorted(form_fields - translated)}, extra={sorted(translated - form_fields)}"
+        )
+
+
+def test_parsed_ns_departures_always_have_timezone_aware_datetimes() -> None:
+    """API parsers must emit strictly timezone-aware datetimes."""
+    client = api_ns.NSAPIClient(MagicMock(), "key")
+    parsed = client._parse_departures(
+        {
+            "payload": {
+                "departures": [
+                    {
+                        "name": "IC 2834",
+                        "direction": "Amsterdam Centraal",
+                        "plannedDateTime": "2026-12-04T10:00:00+0100",
+                        "actualDateTime": "2026-12-04T10:02:00+0100",
+                        "plannedTrack": "5",
+                        "product": {"shortCategoryName": "IC", "number": "2834"},
+                        "cancelled": False,
+                    }
+                ]
+            }
+        },
+        5,
+    )
+    assert len(parsed) == 1
+    assert parsed[0]["scheduled_time"].tzinfo is not None
+    assert parsed[0]["actual_time"].tzinfo is not None

@@ -60,8 +60,9 @@ def test_next_departure_returns_datetime():
 
 
 def test_next_departure_skips_cancelled():
+    """A cancelled train is skipped even when it still carries a timestamp."""
     next_sensor, _ = _make_sensors(
-        [_departure(None, cancelled=True), _departure(20)]
+        [_departure(5, cancelled=True), _departure(20)]
     )
 
     assert next_sensor.native_value.minute == 20
@@ -71,6 +72,20 @@ def test_next_departure_skips_cancelled():
     # The full list still includes the cancelled departure
     assert len(attrs["departures"]) == 2
     assert attrs["departures"][0]["cancelled"] is True
+
+
+def test_next_departure_skips_untimed_non_cancelled_row():
+    """An untimed row is skipped for state selection but kept in the departures list."""
+    next_sensor, time_sensor = _make_sensors(
+        [_departure(None, cancelled=False), _departure(20)]
+    )
+
+    assert next_sensor.native_value.minute == 20
+    attrs = next_sensor.extra_state_attributes
+    assert len(attrs["departures"]) == 2
+    assert attrs["departures"][0]["actual_time"] is None
+    assert attrs["departures"][0]["scheduled_time"] is None
+    assert time_sensor.extra_state_attributes["actual_time"] is not None
 
 
 def test_next_departure_none_when_no_departures():
@@ -110,7 +125,7 @@ def test_empty_ret_board_shows_dienstregeling_reason():
 
 
 def test_next_departure_none_when_all_cancelled():
-    next_sensor, _ = _make_sensors([_departure(None, cancelled=True)])
+    next_sensor, _ = _make_sensors([_departure(5, cancelled=True)])
 
     assert next_sensor.native_value is None
 
@@ -125,7 +140,7 @@ def test_time_to_next_departure_minutes():
 @freeze_time(NOW)
 def test_time_to_next_departure_skips_cancelled():
     _, time_sensor = _make_sensors(
-        [_departure(None, cancelled=True), _departure(30)]
+        [_departure(5, cancelled=True), _departure(30)]
     )
 
     assert time_sensor.native_value == 30

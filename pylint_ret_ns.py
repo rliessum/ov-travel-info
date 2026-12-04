@@ -169,10 +169,10 @@ class RETNSIntegrationChecker(BaseChecker):
             "Concrete HA entities must enable _attr_has_entity_name and set _attr_translation_key.",
         ),
         "R9005": (
-            "Naive datetime call %r is forbidden; pass an explicit timezone "
-            "(ZoneInfo(TIMEZONE) or timezone.utc) or call dt_util.utcnow()",
+            "Naive or ambiguous datetime call %r is forbidden; pass an explicit timezone "
+            "(ZoneInfo(TIMEZONE) or timezone.utc) or call dt_util.utcnow() / .astimezone(timezone.utc)",
             "naive-datetime-call",
-            "Schedule and DST calculations require timezone-aware datetimes.",
+            "Schedule and DST calculations require explicit timezone-aware datetimes.",
         ),
         "R9006": (
             "Entity class %r overrides 'name' dynamically without pinning "
@@ -225,7 +225,8 @@ class RETNSIntegrationChecker(BaseChecker):
         if _is_session_http_call(node) and not _inside_asyncio_timeout(node):
             self.add_message("unbounded-http-call", node=node, args=(call_name,))
 
-        # R9005: datetime.utcnow() or zero-arg datetime.now()
+        # R9005: datetime.utcnow(), zero-arg datetime.now(), tz-less fromtimestamp(),
+        # or dt_util.as_utc() (silently treats naive datetimes as local time)
         if isinstance(func, nodes.Attribute) and isinstance(func.expr, nodes.Name):
             if func.expr.name == "datetime":
                 if func.attrname == "utcnow":
@@ -236,6 +237,20 @@ class RETNSIntegrationChecker(BaseChecker):
                     self.add_message(
                         "naive-datetime-call", node=node, args=(call_name,)
                     )
+                elif func.attrname == "fromtimestamp":
+                    has_tz = len(node.args) >= 2 or any(
+                        kw.arg == "tz" for kw in node.keywords
+                    )
+                    if not has_tz:
+                        self.add_message(
+                            "naive-datetime-call", node=node, args=(call_name,)
+                        )
+            elif func.attrname == "as_utc":
+                self.add_message(
+                    "naive-datetime-call", node=node, args=(call_name,)
+                )
+        elif isinstance(func, nodes.Name) and func.name == "as_utc":
+            self.add_message("naive-datetime-call", node=node, args=(call_name,))
 
     def visit_classdef(self, node: nodes.ClassDef) -> None:
         """Check concrete Home Assistant entity classes for naming and translation attributes."""
