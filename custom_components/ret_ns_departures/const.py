@@ -167,3 +167,17 @@ ATTR_OTHER_DISRUPTIONS: Final = "other_disruptions"
 
 # Timezone
 TIMEZONE: Final = "Europe/Amsterdam"
+
+
+def clamp_int_option(
+    value: Any, *, default: int, minimum: int, maximum: int
+) -> int:
+    """Parse and clamp an integer option, rejecting booleans and floats."""
+    if isinstance(value, (bool, float)):
+        number = default
+    else:
+        try:
+            number = int(value)
+        except (TypeError, ValueError):
+            number = default
+    return min(max(number, minimum), maximum)

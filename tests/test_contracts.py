@@ -151,28 +151,48 @@ def test_entity_translation_keys_and_icons_match() -> None:
     )["entity"]
 
     discovered = 0
+    discovered_by_platform: dict[str, set[str]] = {}
     for platform, path in platform_files.items():
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=path.name)
+        platform_keys: set[str] = set()
         for cls in [n for n in tree.body if isinstance(n, ast.ClassDef)]:
             if cls.name in abstract_bases or not cls.bases:
                 continue
             discovered += 1
             key: str | None = None
+            has_code_icon = False
             for stmt in cls.body:
                 if isinstance(stmt, ast.Assign):
                     for target in stmt.targets:
-                        if (
-                            isinstance(target, ast.Name)
-                            and target.id == "_attr_translation_key"
-                            and isinstance(stmt.value, ast.Constant)
-                            and isinstance(stmt.value.value, str)
-                        ):
-                            key = stmt.value.value
+                        if isinstance(target, ast.Name):
+                            if (
+                                target.id == "_attr_translation_key"
+                                and isinstance(stmt.value, ast.Constant)
+                                and isinstance(stmt.value.value, str)
+                            ):
+                                key = stmt.value.value
+                            elif target.id == "_attr_icon":
+                                has_code_icon = True
+                elif isinstance(stmt, ast.FunctionDef) and stmt.name == "icon":
+                    has_code_icon = True
             assert key, f"{path.name}:{cls.name} missing _attr_translation_key"
             assert key in en_entities.get(platform, {}), (
                 f"translations/en.json missing entity.{platform}.{key} for {cls.name}"
             )
+            assert has_code_icon or key in icons_entities.get(platform, {}), (
+                f"{cls.name} must define an icon or an icons.json entry at "
+                f"entity.{platform}.{key}"
+            )
+            platform_keys.add(key)
+        discovered_by_platform[platform] = platform_keys
     assert discovered >= 4
+
+    for platform, translated_map in en_entities.items():
+        expected = discovered_by_platform.get(platform, set())
+        extras = set(translated_map) - expected
+        assert not extras, (
+            f"Orphan entity translation keys under entity.{platform}: {sorted(extras)}"
+        )
 
     for platform, icon_map in icons_entities.items():
         for key in icon_map:
@@ -280,3 +300,15 @@ def test_markdown_relative_links_resolve() -> None:
                     f"{md_path.relative_to(REPO_ROOT)} -> {target}"
                 )
     assert not broken, f"Broken relative markdown links: {broken}"
+
+
+def test_clamp_int_option_rejects_bool_and_float() -> None:
+    """Shared integer option clamping must never coerce booleans or truncate floats."""
+    assert const.clamp_int_option(True, default=5, minimum=1, maximum=20) == 5
+    assert const.clamp_int_option(False, default=5, minimum=1, maximum=20) == 5
+    assert const.clamp_int_option(3.5, default=5, minimum=1, maximum=20) == 5
+    assert const.clamp_int_option("bad", default=5, minimum=1, maximum=20) == 5
+    assert const.clamp_int_option(None, default=5, minimum=1, maximum=20) == 5
+    assert const.clamp_int_option(-10, default=5, minimum=1, maximum=20) == 1
+    assert const.clamp_int_option(999, default=5, minimum=1, maximum=20) == 20
+    assert const.clamp_int_option("12", default=5, minimum=1, maximum=20) == 12

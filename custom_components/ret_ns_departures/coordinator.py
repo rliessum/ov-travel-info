@@ -38,6 +38,7 @@ from .const import (
     MAX_DEPARTURES_LIMIT,
     STOP_TYPE_NS,
     STOP_TYPE_RET,
+    clamp_int_option,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -280,11 +281,12 @@ class DeparturesCoordinator(DataUpdateCoordinator[CoordinatorPayload]):
 
 def _clamped_max_departures(value: Any) -> int:
     """Return a stored max_departures value as an int within 1..limit."""
-    try:
-        number = int(value)
-    except (TypeError, ValueError):
-        number = DEFAULT_MAX_DEPARTURES
-    return min(max(number, 1), MAX_DEPARTURES_LIMIT)
+    return clamp_int_option(
+        value,
+        default=DEFAULT_MAX_DEPARTURES,
+        minimum=1,
+        maximum=MAX_DEPARTURES_LIMIT,
+    )
 
 
 RETNSConfigEntry = ConfigEntry[DeparturesCoordinator]
