@@ -8,3 +8,9 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    ignore:
+      # pytest-homeassistant-custom-component>=0.13.317 requires Python 3.14+
+      # and pins exact pytest / pytest-asyncio versions for Python 3.12/3.13 CI.
+      - dependency-name: pytest-homeassistant-custom-component
+      - dependency-name: pytest
+      - dependency-name: pytest-asyncio
