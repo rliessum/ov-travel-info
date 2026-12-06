@@ -1,2 +1,2 @@
 # Pinned lint dependency for CI (monitored by Dependabot)
-pylint==4.0.5
+pylint==4.1.5
