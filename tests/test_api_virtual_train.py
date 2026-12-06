@@ -1,4 +1,6 @@
 """Tests for the NS Virtual Train API client."""
+import asyncio
+import socket
 from unittest.mock import AsyncMock, MagicMock
 
 from aiohttp import ClientResponseError
@@ -14,6 +16,26 @@ from custom_components.ret_ns_departures.const import (
 )
 
 from tests.helpers import attach_get_with_response, mock_aiohttp_response, set_body
+
+
+def _fake_getaddrinfo(ip_map: dict[str, list[str]]):
+    """Build an async getaddrinfo stub returning mapped IPs (or raising OSError)."""
+
+    async def _resolve(host, port, *_args, **_kwargs):
+        if host not in ip_map:
+            raise OSError(f"Unresolvable host {host}")
+        return [
+            (
+                socket.AF_INET6 if ":" in addr else socket.AF_INET,
+                socket.SOCK_STREAM,
+                socket.IPPROTO_TCP,
+                "",
+                (addr, port),
+            )
+            for addr in ip_map[host]
+        ]
+
+    return _resolve
 
 
 @pytest.fixture
@@ -76,8 +98,8 @@ async def test_get_image_returns_png_bytes(vt_client, mock_session):
 @pytest.mark.asyncio
 async def test_get_image_falls_back_after_404(vt_client, mock_session):
     png = mock_aiohttp_response()
-    png.content_type = "image/svg+xml"
-    set_body(png, b"<svg/>")
+    png.content_type = "image/png"
+    set_body(png, b"\x89PNG")
     not_found = MagicMock()
     not_found.status = 404
     not_found.content_type = "application/json"
@@ -93,15 +115,22 @@ async def test_get_image_falls_back_after_404(vt_client, mock_session):
     result = await vt_client.async_get_image("500")
 
     assert result is not None
-    assert result["bytes"] == b"<svg/>"
+    assert result["bytes"] == b"\x89PNG"
     assert mock_session.get.call_count == 2
     assert mock_session.get.call_args[0][0] == (
         f"{NS_VIRTUAL_TRAIN_API_BASE_URL}/trein/image"
     )
+    assert mock_session.get.call_args[1]["allow_redirects"] is False
 
 
 @pytest.mark.asyncio
-async def test_get_image_parses_json_and_downloads_url(vt_client, mock_session):
+async def test_get_image_parses_json_and_downloads_url(
+    vt_client, mock_session, monkeypatch
+):
+    loop = asyncio.get_running_loop()
+    monkeypatch.setattr(
+        loop, "getaddrinfo", _fake_getaddrinfo({"vt.example": ["93.184.216.34"]})
+    )
     json_response = mock_aiohttp_response(
         json_data={
             "type": "VIRM",
@@ -289,3 +318,82 @@ async def test_get_image_403_cools_down_across_different_trains(vt_client, mock_
 
     assert await vt_client.async_get_image("2836", station="Rtd") is None
     assert mock_session.get.call_count == 1
+
+
+@pytest.mark.asyncio
+async def test_get_image_rejects_svg_direct_and_downloaded(
+    vt_client, mock_session, monkeypatch
+):
+    """SVG payloads are rejected to prevent script execution via image proxy."""
+    svg_direct = mock_aiohttp_response()
+    svg_direct.content_type = "image/svg+xml"
+    set_body(svg_direct, b"<svg><script>alert(1)</script></svg>")
+    attach_get_with_response(mock_session, svg_direct)
+
+    assert await vt_client.async_get_image("2834") is None
+
+    loop = asyncio.get_running_loop()
+    monkeypatch.setattr(
+        loop, "getaddrinfo", _fake_getaddrinfo({"vt.example": ["93.184.216.34"]})
+    )
+    json_response = mock_aiohttp_response(
+        json_data={"afbeelding": "https://vt.example/train.svg"}
+    )
+    json_response.content_type = "application/json"
+    svg_public = mock_aiohttp_response()
+    svg_public.content_type = "image/svg+xml; charset=utf-8"
+    set_body(svg_public, b"<svg/>")
+    json_cm = MagicMock()
+    json_cm.__aenter__ = AsyncMock(return_value=json_response)
+    json_cm.__aexit__ = AsyncMock(return_value=False)
+    svg_cm = MagicMock()
+    svg_cm.__aenter__ = AsyncMock(return_value=svg_public)
+    svg_cm.__aexit__ = AsyncMock(return_value=False)
+    mock_session.get.side_effect = [json_cm, svg_cm] * 4
+
+    assert await vt_client.async_get_image("2835") is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "resolved_ips",
+    [
+        ["127.0.0.1"],
+        ["10.0.0.5"],
+        ["169.254.169.254"],
+        ["224.0.0.1"],
+        ["::ffff:127.0.0.1"],
+        ["93.184.216.34", "192.168.1.1"],
+        [],
+    ],
+)
+async def test_get_image_blocks_dns_resolving_to_non_public_ips(
+    vt_client, mock_session, monkeypatch, resolved_ips
+):
+    """Image URLs whose DNS resolves to private/local/multicast IPs are not fetched."""
+    loop = asyncio.get_running_loop()
+    ip_map = {"rebind.example": resolved_ips} if resolved_ips else {}
+    monkeypatch.setattr(loop, "getaddrinfo", _fake_getaddrinfo(ip_map))
+    bad_url = "https://rebind.example/train.png"
+    json_response = mock_aiohttp_response(json_data={"afbeelding": bad_url})
+    json_response.content_type = "application/json"
+    attach_get_with_response(mock_session, json_response)
+
+    result = await vt_client.async_get_image("2834")
+
+    assert result is None
+    for call in mock_session.get.call_args_list:
+        assert call[0][0] != bad_url
+
+
+@pytest.mark.asyncio
+async def test_get_image_disables_redirects_on_gateway_calls(vt_client, mock_session):
+    """Gateway 3xx responses are ignored and allow_redirects=False is enforced."""
+    redirect = mock_aiohttp_response(status=302)
+    redirect.content_type = "text/plain"
+    attach_get_with_response(mock_session, redirect)
+
+    assert await vt_client.async_get_image("2834") is None
+    assert mock_session.get.call_count >= 1
+    for call in mock_session.get.call_args_list:
+        assert call[1]["allow_redirects"] is False

@@ -55,17 +55,17 @@ class NSAPIClient:
             "maxJourneys": max_results,
         }
 
-        headers = {
-            "Ocp-Apim-Subscription-Key": self._api_key,
-        }
-
         _LOGGER.debug("Fetching NS departures from %s for station %s", url, station_code)
 
         try:
             async with asyncio.timeout(10):
                 async with self._session.get(
-                    url, params=params, headers=headers
+                    url,
+                    params=params,
+                    headers=self._headers(),
+                    allow_redirects=False,
                 ) as response:
+                    _reject_redirect(response, url)
                     response.raise_for_status()
                     data = await response.json()
 
@@ -195,8 +195,12 @@ class NSAPIClient:
         """GET JSON from an NS API endpoint."""
         async with asyncio.timeout(10):
             async with self._session.get(
-                url, params=params, headers=self._headers()
+                url,
+                params=params,
+                headers=self._headers(),
+                allow_redirects=False,
             ) as response:
+                _reject_redirect(response, url)
                 response.raise_for_status()
                 return await response.json()
 
@@ -210,9 +214,12 @@ class NSAPIClient:
         url = f"{self._base_url}/stations"
         try:
             async with asyncio.timeout(10):
-                async with self._session.get(url, headers=self._headers()) as response:
+                async with self._session.get(
+                    url, headers=self._headers(), allow_redirects=False
+                ) as response:
                     if response.status in (401, 403):
                         return False
+                    _reject_redirect(response, url)
                     response.raise_for_status()
                     return True
         except (asyncio.TimeoutError, ClientError) as err:
@@ -339,6 +346,13 @@ class NSAPIClient:
         except Exception as err:  # pylint: disable=broad-except
             _LOGGER.warning("Error fetching NS stations: %s", err)
             return []
+
+
+def _reject_redirect(response: Any, url: str) -> None:
+    """Raise ClientError on 3xx responses so subscription headers are never forwarded."""
+    status = getattr(response, "status", None)
+    if isinstance(status, int) and 300 <= status < 400:
+        raise ClientError(f"Unexpected redirect ({status}) from NS API {url}")
 
 
 def parse_ns_stations(data: Any) -> list[dict[str, Any]]:

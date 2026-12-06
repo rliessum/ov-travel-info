@@ -223,8 +223,16 @@ class NSDisruptionsAPIClient:
         """GET JSON from an NS disruptions endpoint."""
         async with asyncio.timeout(10):
             async with self._session.get(
-                url, params=params, headers=self._headers()
+                url,
+                params=params,
+                headers=self._headers(),
+                allow_redirects=False,
             ) as response:
+                status = getattr(response, "status", None)
+                if isinstance(status, int) and 300 <= status < 400:
+                    raise ClientError(
+                        f"Unexpected redirect ({status}) from NS disruptions API {url}"
+                    )
                 response.raise_for_status()
                 return await response.json()
 

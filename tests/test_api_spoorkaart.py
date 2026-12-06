@@ -2,7 +2,7 @@
 from unittest.mock import MagicMock
 
 import pytest
-from aiohttp import ClientResponseError
+from aiohttp import ClientError, ClientResponseError
 
 from custom_components.ret_ns_departures.api_spoorkaart import (
     NSSpoorkaartClient,
@@ -180,3 +180,15 @@ async def test_async_get_storing_encodes_path_segment(spoorkaart_client, mock_se
     assert await spoorkaart_client.async_get_storing("../secret?x=1") is None
     called_url = mock_session.get.call_args[0][0]
     assert called_url == f"{NS_SPOORKAART_API_BASE_URL}/storingen/..%2Fsecret%3Fx%3D1"
+
+
+@pytest.mark.asyncio
+async def test_spoorkaart_disables_redirects_and_rejects_3xx(
+    spoorkaart_client, mock_session
+):
+    """Spoorkaart requests pass allow_redirects=False and reject 3xx responses."""
+    attach_get_with_response(mock_session, mock_aiohttp_response(status=302))
+
+    with pytest.raises(ClientError):
+        await spoorkaart_client.async_get_storing("7008128")
+    assert mock_session.get.call_args[1]["allow_redirects"] is False

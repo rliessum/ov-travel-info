@@ -14,7 +14,11 @@ def mock_aiohttp_response(
     mock_response.raise_for_status = MagicMock()
     mock_response.json = AsyncMock(return_value=json_data if json_data is not None else {})
     if text is not None:
+        encoded = text.encode("utf-8")
         mock_response.text = AsyncMock(return_value=text)
+        mock_response.charset = "utf-8"
+        mock_response.content_length = len(encoded)
+        set_body(mock_response, encoded)
     return mock_response
 
 

@@ -59,10 +59,16 @@ class NSSpoorkaartClient:
 
         try:
             async with asyncio.timeout(10):
-                async with self._session.get(url, headers=self._headers()) as response:
+                async with self._session.get(
+                    url, headers=self._headers(), allow_redirects=False
+                ) as response:
                     if response.status in (400, 404):
                         self._cache[storing_id] = None
                         return None
+                    if isinstance(response.status, int) and 300 <= response.status < 400:
+                        raise ClientError(
+                            f"Unexpected redirect ({response.status}) from Spoorkaart API"
+                        )
                     response.raise_for_status()
                     data = await response.json()
         except ClientResponseError as err:

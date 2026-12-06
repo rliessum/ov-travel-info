@@ -240,3 +240,43 @@ class TestRETNSIntegrationChecker(CheckerTestCase):
         )
         with self.assertNoMessages():
             self.walk(good)
+
+    def test_authenticated_http_call_requires_allow_redirects_false(self) -> None:
+        """R9007 catches aiohttp calls sending headers without allow_redirects=False."""
+        bad = astroid.parse(
+            """
+            import asyncio
+
+            async def fetch(self, url: str):
+                async with asyncio.timeout(10):
+                    async with self._session.get(url, headers=self._headers()) as resp:
+                        return await resp.json()
+            """,
+            module_name=_MOD,
+        )
+        call_node = bad.body[1].body[0].body[0].items[0][0]
+        with self.assertAddsMessages(
+            MessageTest(
+                msg_id="authenticated-http-redirects",
+                node=call_node,
+                args=("self._session.get",),
+            ),
+            ignore_position=True,
+        ):
+            self.walk(bad)
+
+        good = astroid.parse(
+            """
+            import asyncio
+
+            async def fetch(self, url: str):
+                async with asyncio.timeout(10):
+                    async with self._session.get(
+                        url, headers=self._headers(), allow_redirects=False
+                    ) as resp:
+                        return await resp.json()
+            """,
+            module_name=_MOD,
+        )
+        with self.assertNoMessages():
+            self.walk(good)

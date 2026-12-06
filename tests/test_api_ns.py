@@ -536,3 +536,16 @@ async def test_validate_station_propagates_auth_and_network_errors(
     )
     with pytest.raises(ClientResponseError):
         await ns_client.async_validate_station("Rtd")
+
+
+@pytest.mark.asyncio
+async def test_ns_requests_disable_redirects_and_reject_3xx(ns_client, mock_session):
+    """Authenticated NS requests never follow redirects that could leak the API key."""
+    attach_get_with_response(mock_session, mock_aiohttp_response(status=302))
+
+    with pytest.raises(ClientError):
+        await ns_client.async_get_departures("Rtd")
+    assert mock_session.get.call_args[1]["allow_redirects"] is False
+
+    assert await ns_client.async_validate_api_key() is None
+    assert mock_session.get.call_args[1]["allow_redirects"] is False

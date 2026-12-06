@@ -22,6 +22,7 @@ from .api_ret_diversions import (
     parse_diversion_articles,
 )
 from .const import (
+    MAX_RET_HTML_BYTES,
     OPERATOR_RET,
     RET_BASE_URL,
     RET_DIVERSIONS_CACHE_SECONDS,
@@ -64,6 +65,26 @@ def _slug_from_halte_url(url: str) -> str | None:
 async def _async_parse_html(html_content: str) -> BeautifulSoup:
     """Parse a halt page once, off the event loop."""
     return await asyncio.to_thread(BeautifulSoup, html_content, "html.parser")
+
+
+async def _async_read_capped_text(
+    response: Any, max_bytes: int = MAX_RET_HTML_BYTES
+) -> str:
+    """Read a text response up to ``max_bytes`` and decode it."""
+    declared = getattr(response, "content_length", None)
+    if isinstance(declared, int) and declared > max_bytes:
+        raise ClientError(
+            f"RET response exceeds {max_bytes} byte limit ({declared} bytes)"
+        )
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in response.content.iter_chunked(64 * 1024):
+        total += len(chunk)
+        if total > max_bytes:
+            raise ClientError(f"RET response exceeds {max_bytes} byte limit")
+        chunks.append(chunk)
+    encoding = getattr(response, "charset", None) or "utf-8"
+    return b"".join(chunks).decode(encoding, errors="replace")
 
 
 def _is_inactive_halt(soup: BeautifulSoup) -> bool:
@@ -235,7 +256,7 @@ class RETAPIClient:
         async with asyncio.timeout(10):
             async with self._session.get(RET_DIVERSIONS_URL) as response:
                 response.raise_for_status()
-                html = await response.text()
+                html = await _async_read_capped_text(response)
         notices = await asyncio.to_thread(parse_diversion_articles, html)
         self._diversions_cache = (monotonic(), notices)
         return notices
@@ -262,7 +283,7 @@ class RETAPIClient:
                 if response.status == 404:
                     return None
                 response.raise_for_status()
-                return await response.text()
+                return await _async_read_capped_text(response)
 
     async def _async_search_halt_slugs(self, stop_id: str) -> list[str]:
         """Look up halt slugs on ret.nl (same search as the website)."""

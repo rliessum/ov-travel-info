@@ -80,6 +80,19 @@ def _is_session_http_call(node: nodes.Call) -> bool:
     return False
 
 
+def _has_keyword(node: nodes.Call, name: str) -> nodes.Keyword | None:
+    """Return the keyword node matching ``name`` on ``node``, or None."""
+    for kw in node.keywords:
+        if kw.arg == name:
+            return kw
+    return None
+
+
+def _is_false_const(node: nodes.NodeNG) -> bool:
+    """Return True when ``node`` is the literal boolean ``False``."""
+    return isinstance(node, nodes.Const) and node.value is False
+
+
 def _class_assigns_truthy_attr(cls: nodes.ClassDef, attr_name: str) -> bool:
     """Return True if ``cls`` assigns a truthy constant to ``attr_name``."""
     for stmt in cls.body:
@@ -180,6 +193,12 @@ class RETNSIntegrationChecker(BaseChecker):
             "unpinned-dynamic-entity-name",
             "Entities with dynamic names must pin self.entity_id in __init__.",
         ),
+        "R9007": (
+            "HTTP call %r passes custom 'headers' without 'allow_redirects=False'; "
+            "aiohttp forwards custom headers such as API keys across cross-origin redirects",
+            "authenticated-http-redirects",
+            "Disable redirects on aiohttp requests that carry custom authentication headers.",
+        ),
     }
 
     def visit_import(self, node: nodes.Import) -> None:
@@ -222,8 +241,18 @@ class RETNSIntegrationChecker(BaseChecker):
                 )
 
         # R9003: session.get/post/... without async with asyncio.timeout(...)
-        if _is_session_http_call(node) and not _inside_asyncio_timeout(node):
-            self.add_message("unbounded-http-call", node=node, args=(call_name,))
+        # R9007: session.get/post/... with custom headers must pass allow_redirects=False
+        if _is_session_http_call(node):
+            if not _inside_asyncio_timeout(node):
+                self.add_message("unbounded-http-call", node=node, args=(call_name,))
+            if _has_keyword(node, "headers") is not None:
+                redirects_kw = _has_keyword(node, "allow_redirects")
+                if redirects_kw is None or not _is_false_const(redirects_kw.value):
+                    self.add_message(
+                        "authenticated-http-redirects",
+                        node=node,
+                        args=(call_name,),
+                    )
 
         # R9005: datetime.utcnow(), zero-arg datetime.now(), tz-less fromtimestamp(),
         # or dt_util.as_utc() (silently treats naive datetimes as local time)

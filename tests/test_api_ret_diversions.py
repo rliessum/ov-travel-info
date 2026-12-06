@@ -1,5 +1,7 @@
 """Tests for RET omleidingen parsing and halt matching."""
 
+import pytest
+
 from custom_components.ret_ns_departures.api_ret_diversions import (
     extract_dienstregeling_urls,
     extract_halt_lines,
@@ -7,6 +9,7 @@ from custom_components.ret_ns_departures.api_ret_diversions import (
     match_stop_notice,
     parse_diversion_articles,
 )
+from custom_components.ret_ns_departures.const import RET_DIVERSIONS_URL
 
 HOFPLEIN_HTML = """
 <html><body>
@@ -133,3 +136,27 @@ def test_cancelled_stop_for_other_line_does_not_match_filtered_line():
         )
         is None
     )
+
+
+@pytest.mark.parametrize(
+    "bad_href",
+    [
+        "https://evil.example/dienstregeling/tram-8.html",
+        "//evil.example/dienstregeling/tram-8.html",
+        "http://www.ret.nl/home/reizen/dienstregeling/tram-8.html",
+        "https://user:pass@www.ret.nl/home/reizen/dienstregeling/tram-8.html",
+        "javascript:alert(1)",
+    ],
+)
+def test_external_or_unsafe_line_url_falls_back_to_ret_diversions_url(bad_href):
+    """Non-ret.nl or credentialed hrefs never leak into notice attributes."""
+    notices = parse_diversion_articles(HOFPLEIN_HTML)
+    matched = match_stop_notice(
+        notices,
+        stop_name="Schiekade",
+        stop_slug="schiekade",
+        lines=["8"],
+        line_urls={"8": bad_href},
+    )
+    assert matched is not None
+    assert matched["url"] == RET_DIVERSIONS_URL

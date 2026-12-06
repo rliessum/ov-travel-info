@@ -5,6 +5,7 @@ import asyncio
 from datetime import datetime, timezone
 import ipaddress
 import logging
+import socket
 from time import monotonic
 from typing import Any
 from urllib.parse import quote, urljoin, urlparse
@@ -20,6 +21,9 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 _MAX_IMAGE_REDIRECTS = 2
+_ALLOWED_IMAGE_CONTENT_TYPES = frozenset(
+    {"image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"}
+)
 
 
 class NSVirtualTrainClient:
@@ -142,7 +146,10 @@ class NSVirtualTrainClient:
         try:
             async with asyncio.timeout(10):
                 async with self._session.get(
-                    url, params=params or None, headers=self._headers()
+                    url,
+                    params=params or None,
+                    headers=self._headers(),
+                    allow_redirects=False,
                 ) as response:
                     return await self._async_parse_image_response(response)
         except ClientResponseError as err:
@@ -158,14 +165,17 @@ class NSVirtualTrainClient:
         self, response: Any
     ) -> dict[str, Any] | None:
         """Read an image directly or resolve and download a JSON image URL."""
-        if response.status in (404, 400):
+        if response.status in (404, 400) or (
+            isinstance(response.status, int) and 300 <= response.status < 400
+        ):
             return None
         response.raise_for_status()
-        content_type = (response.content_type or "").lower()
-        if content_type.startswith("image/") or "svg" in content_type:
+        raw_content_type = (response.content_type or "").lower()
+        image_type = _allowed_image_content_type(raw_content_type)
+        if image_type is not None:
             body = await _async_read_capped(response)
-            return {"bytes": body, "content_type": content_type} if body is not None else None
-        if "json" in content_type or content_type.endswith("+json"):
+            return {"bytes": body, "content_type": image_type} if body is not None else None
+        if "json" in raw_content_type or raw_content_type.endswith("+json"):
             data = await response.json()
             parsed = image_from_virtual_train_payload(data)
             if parsed and parsed.get("url"):
@@ -180,7 +190,7 @@ class NSVirtualTrainClient:
         current_url = url
         try:
             for _ in range(_MAX_IMAGE_REDIRECTS + 1):
-                if not _is_safe_image_url(current_url):
+                if not await _async_is_safe_image_url(current_url):
                     break
                 async with asyncio.timeout(10):
                     async with self._session.get(
@@ -204,13 +214,29 @@ async def _async_read_public_image(
     """Validate status, content type, and size cap for a downloaded image."""
     if response.status >= 400:
         return None
-    content_type = (response.content_type or "").lower()
-    if not (content_type.startswith("image/") or "svg" in content_type):
+    image_type = _allowed_image_content_type(response.content_type)
+    if image_type is None:
         return None
     body = await _async_read_capped(response)
     if body is None:
         return None
-    return {"bytes": body, "content_type": content_type, "url": url}
+    return {"bytes": body, "content_type": image_type, "url": url}
+
+
+def _allowed_image_content_type(raw: str | None) -> str | None:
+    """Return normalized MIME type when it is an allowed raster image type."""
+    mime = (raw or "").split(";", 1)[0].strip().lower()
+    return mime if mime in _ALLOWED_IMAGE_CONTENT_TYPES else None
+
+
+def _is_public_ip(raw: str) -> bool:
+    """Return True only for globally routable, non-multicast IP addresses."""
+    try:
+        address = ipaddress.ip_address(raw.split("%", 1)[0])
+    except ValueError:
+        return False
+    effective = getattr(address, "ipv4_mapped", None) or address
+    return effective.is_global and not effective.is_multicast
 
 
 def _is_safe_image_url(url: str) -> bool:
@@ -226,10 +252,35 @@ def _is_safe_image_url(url: str) -> bool:
     if host in {"localhost"} or host.endswith((".local", ".internal", ".localhost")):
         return False
     try:
-        address = ipaddress.ip_address(host)
+        ipaddress.ip_address(host)
     except ValueError:
         return "." in host
-    return address.is_global
+    return _is_public_ip(host)
+
+
+async def _async_is_safe_image_url(url: str) -> bool:
+    """Validate URL syntax and confirm DNS resolves exclusively to public IPs."""
+    if not _is_safe_image_url(url):
+        return False
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").rstrip(".").lower()
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        return _is_public_ip(host)
+
+    port = parsed.port or 443
+    try:
+        async with asyncio.timeout(5):
+            infos = await asyncio.get_running_loop().getaddrinfo(
+                host, port, type=socket.SOCK_STREAM
+            )
+    except (OSError, asyncio.TimeoutError):
+        return False
+    addresses = [info[4][0] for info in infos if info[4]]
+    return bool(addresses) and all(_is_public_ip(addr) for addr in addresses)
 
 
 async def _async_read_capped(response: Any) -> bytes | None:

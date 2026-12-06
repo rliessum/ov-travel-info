@@ -205,3 +205,16 @@ def test_parse_disruptions_handles_json_null_collections(disruptions_client):
     assert len(parsed) == 1
     assert parsed[0]["stations"] == []
     assert parsed[0]["period"] == ""
+
+
+@pytest.mark.asyncio
+async def test_disruptions_request_disables_redirects_and_rejects_3xx(
+    disruptions_client, mock_session
+):
+    """Disruptions requests pass allow_redirects=False and reject 3xx responses."""
+    attach_get_with_response(mock_session, mock_aiohttp_response(status=302))
+
+    with pytest.raises(ClientError):
+        await disruptions_client.async_get_disruptions()
+    for call in mock_session.get.call_args_list:
+        assert call[1]["allow_redirects"] is False

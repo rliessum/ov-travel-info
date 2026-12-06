@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 from typing import Any
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup
 
@@ -33,6 +33,7 @@ _WORKS_RE = re.compile(
     re.IGNORECASE,
 )
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
+_ALLOWED_RET_HOSTS = frozenset({"ret.nl", "www.ret.nl"})
 
 
 def parse_diversion_articles(html: str) -> list[dict[str, Any]]:
@@ -318,13 +319,23 @@ def _norm(value: str) -> str:
     return " ".join(_TOKEN_RE.findall(value.casefold()))
 
 
+def _is_ret_https_url(url: str) -> bool:
+    """Allow only HTTPS URLs on ret.nl without embedded credentials."""
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or not parsed.hostname:
+        return False
+    if parsed.username is not None or parsed.password is not None:
+        return False
+    return parsed.hostname.rstrip(".").lower() in _ALLOWED_RET_HOSTS
+
+
 def _source_url(lines: list[str], line_urls: dict[str, str] | None) -> str:
     for line in lines:
         href = (line_urls or {}).get(line)
         if not href:
             continue
         resolved = urljoin("https://www.ret.nl/", href)
-        if resolved.startswith("https://"):
+        if _is_ret_https_url(resolved):
             return resolved
     if len(lines) == 1 and lines[0].isalpha():
         return f"{RET_DIENSTREGELING_BASE_URL}/metro-{lines[0].lower()}.html"

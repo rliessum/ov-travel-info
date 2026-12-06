@@ -7,11 +7,13 @@ from bs4 import BeautifulSoup
 from freezegun import freeze_time
 
 from custom_components.ret_ns_departures.api_ret import RETAPIClient, RETMarkupError
+from custom_components.ret_ns_departures.const import MAX_RET_HTML_BYTES
 
 from tests.helpers import (
     attach_get_router,
     attach_get_with_response,
     mock_aiohttp_response,
+    set_body,
 )
 
 
@@ -379,3 +381,27 @@ async def test_departures_leaving_nu_or_zero_minutes_are_kept(ret_client, mock_s
     by_line = {dep["line"]: dep for dep in departures}
     assert by_line["8"]["delay"] == 2
     assert by_line["E"]["delay"] == 0
+
+
+@pytest.mark.asyncio
+async def test_oversized_ret_html_declared_length_is_rejected(ret_client, mock_session):
+    """RET HTML responses declaring more than MAX_RET_HTML_BYTES fail before reading."""
+    response = mock_aiohttp_response(text="<html></html>")
+    response.content_length = MAX_RET_HTML_BYTES + 1
+    attach_get_with_response(mock_session, response)
+
+    with pytest.raises(ClientError):
+        await ret_client.async_get_departures("beurs")
+
+
+@pytest.mark.asyncio
+async def test_oversized_ret_html_stream_is_rejected(ret_client, mock_session):
+    """RET HTML responses without Content-Length fail once streamed bytes pass the cap."""
+    response = mock_aiohttp_response()
+    response.content_length = None
+    response.charset = "utf-8"
+    set_body(response, b"a" * (MAX_RET_HTML_BYTES + 1), chunk_size=1024 * 1024)
+    attach_get_with_response(mock_session, response)
+
+    with pytest.raises(ClientError):
+        await ret_client.async_get_diversions()
